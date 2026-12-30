@@ -118,5 +118,50 @@ dotnet msbuild Heresy.slnx -t:Build -m:1 -nr:false \
 
 The complete Release solution built successfully on SDK 11.0.101 with runtime
 10.0.16 and the dependency archive for commit
-`ac7ddefa221b6f75116a7cf04db379eca8f102f9`. This establishes local compilation,
-not test execution or physical audio/UI acceptance.
+`ac7ddefa221b6f75116a7cf04db379eca8f102f9`. This establishes local compilation; the automated test suite was subsequently
+qualified as described below. Physical audio/UI acceptance remains separate.
+
+
+## Execute the compiled NUnit suites
+
+All six Release test assemblies were subsequently executed successfully in the
+same Debian 13 x64 scratch environment, using the SDK's VSTest runner and the
+provisioned .NET 10 runtime. No additional package restoration, test harness,
+display server, or source changes were required.
+
+From the Heresy source root, after the build described above:
+
+```bash
+export TESTINGPLATFORM_TELEMETRY_OPTOUT=1
+export VSTEST_TELEMETRY_OPTEDIN=0
+for name in Core Playback Render.File Render Scripting UserInterface; do
+  dotnet vstest "Heresy.Tests.$name/bin/Release/net10.0/Heresy.Tests.$name.dll" \
+    '--Logger:console;Verbosity=normal' || exit $?
+done
+```
+
+Run assemblies sequentially. Allow adequate time; on the scratch environment
+the entire suite took approximately 9m 40s of test execution time (excluding
+an initial UI run stopped by a too-short external timeout). The UI suite
+alone took 3m 43s, so a three-minute timeout is insufficient.
+
+| Suite | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Core | 1667 | 0 | 18 |
+| Playback | 763 | 0 | 0 |
+| Render.File | 29 | 0 | 0 |
+| Render | 1423 | 0 | 0 |
+| Scripting | 559 | 0 | 0 |
+| UserInterface | 2470 | 0 | 5 |
+| Total | 6911 | 0 | 23 |
+
+The skips were expected platform-specific exclusions. One explicitly opt-in
+renderer profiling test was excluded from NUnit's totals. The newer VSTest
+runner emits a harmless VSTEST_ARTIFACTS_DIRECTORY fallback warning with the
+pinned Microsoft.NET.Test.Sdk package. This is not a test failure.
+
+These results establish the complete applicable automated test suite in the
+scratch environment for the source revision described above, including
+headless Avalonia, native codec, audio rendering and Roslyn scripting tests.
+They are not a substitute for physical audio/UI acceptance or platform-specific
+Windows and macOS testing.
