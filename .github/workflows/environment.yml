@@ -1,0 +1,181 @@
+name: Build offline .NET environment
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/environment.yml'
+  workflow_dispatch:
+    inputs:
+      sdk_version:
+        description: Exact .NET 11 SDK version (latest if empty)
+        type: string
+        default: ''
+      runtime_version:
+        description: Exact .NET 10 runtime version (latest if empty)
+        type: string
+        default: ''
+      heresy_ref:
+        description: Heresy branch, tag or commit
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SDK_VERSION_REQUESTED: ${{ inputs.sdk_version }}
+      RUNTIME_VERSION_REQUESTED: ${{ inputs.runtime_version }}
+      DOTNET_ROOT: ${{ runner.temp }}/dotnet-environment
+      DOTNET_CLI_HOME: ${{ runner.temp }}/dotnet-cli-home
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_MULTILEVEL_LOOKUP: '0'
+      NUGET_PACKAGES: ${{ runner.temp }}/nuget-packages
+      NUGET_HTTP_CACHE_PATH: ${{ runner.temp }}/nuget-http-cache
+      ARCHIVES: ${{ runner.temp }}/archives
+
+    steps:
+      - name: Check out Heresy
+        uses: actions/checkout@v7
+        with:
+          repository: logiclrd/Heresy
+          ref: ${{ inputs.heresy_ref || 'main' }}
+          submodules: recursive
+          persist-credentials: false
+          path: Heresy
+
+      - name: Download and verify official .NET tarballs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$ARCHIVES/sdk" "$ARCHIVES/runtime" "$DOTNET_ROOT"
+          fetch_dotnet() {
+            local channel="$1" kind="$2" requested="$3" output="$4"
+            local metadata version file url hash archive
+            metadata="$(mktemp)"
+            curl --fail --silent --show-error --location --retry 4 \
+              "https://builds.dotnet.microsoft.com/dotnet/release-metadata/$channel/releases.json" -o "$metadata"
+            version="$requested"
+            if [[ -z "$version" ]]; then
+              version="$(jq -er --arg kind "$kind" '.["latest-" + $kind]' "$metadata")"
+            fi
+            file="$(jq -cer --arg kind "$kind" --arg version "$version" '
+              [
+                .releases[] |
+                (if $kind == "sdk" then (.sdks // [.sdk])[] else .runtime end) |
+                select(.version == $version) |
+                .files[] |
+                select(.rid == "linux-x64" and (.url | endswith(".tar.gz")))
+              ] | first
+            ' "$metadata")"
+            url="$(jq -er '.url' <<< "$file")"
+            hash="$(jq -er '.hash' <<< "$file")"
+            [[ "$url" == https://* && "$hash" =~ ^[a-fA-F0-9]{128}$ ]]
+            archive="dotnet-$kind-$version-linux-x64.tar.gz"
+            curl --fail --silent --show-error --location --retry 4 "$url" -o "$output/$archive"
+            (cd "$output"; printf '%s  %s\n' "$hash" "$archive" > "$archive.sha512"; sha512sum -c "$archive.sha512")
+            tar -tzf "$output/$archive" > /dev/null
+            printf '%s\n' "$version" > "$output/version.txt"
+            printf '%s\n' "$url" > "$output/source-url.txt"
+            rm "$metadata"
+          }
+          fetch_dotnet 11.0 sdk "$SDK_VERSION_REQUESTED" "$ARCHIVES/sdk"
+          fetch_dotnet 10.0 runtime "$RUNTIME_VERSION_REQUESTED" "$ARCHIVES/runtime"
+
+          # Extract the older runtime first so its host cannot overwrite the newer SDK host.
+          tar -xzf "$ARCHIVES/runtime/"*.tar.gz -C "$DOTNET_ROOT"
+          tar -xzf "$ARCHIVES/sdk/"*.tar.gz -C "$DOTNET_ROOT"
+          echo "$DOTNET_ROOT" >> "$GITHUB_PATH"
+          "$DOTNET_ROOT/dotnet" --info
+          test "$("$DOTNET_ROOT/dotnet" --version)" = "$(cat "$ARCHIVES/sdk/version.txt")"
+          "$DOTNET_ROOT/dotnet" --list-runtimes |
+            grep -F "Microsoft.NETCore.App $(cat "$ARCHIVES/runtime/version.txt") "
+
+      - name: Upload .NET 11 SDK
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-sdk-11-linux-x64
+          path: ${{ runner.temp }}/archives/sdk/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload .NET 10 runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-runtime-10-linux-x64
+          path: ${{ runner.temp }}/archives/runtime/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Restore complete Heresy dependency tree
+        shell: bash
+        working-directory: Heresy
+        run: |
+          set -euo pipefail
+          mkdir -p "$NUGET_PACKAGES" "$NUGET_HTTP_CACHE_PATH"
+          dotnet restore Heresy.slnx -p:Configuration=Debug
+          dotnet restore Heresy.slnx -p:Configuration=Release
+          # Include auxiliary CI tools and Linux x64 self-contained publishing packs.
+          dotnet restore build/GenerationTraceIlCheck/GenerationTraceIlCheck.csproj -p:Configuration=Release
+          dotnet restore build/ReleaseVersionCheck/ReleaseVersionCheck.csproj -p:Configuration=Release
+          dotnet restore Heresy/Heresy.csproj -p:Configuration=Release -r linux-x64 -p:SelfContained=true -p:UseAppHost=true
+
+      - name: Verify offline restore from the captured packages
+        shell: bash
+        working-directory: Heresy
+        run: |
+          set -euo pipefail
+          # Use a fresh global packages directory and ONLY the captured directory as a source.
+          # No HTTP cache, remote sources or network vulnerability audit in this verification.
+          local_feed="$NUGET_PACKAGES"
+          export NUGET_PACKAGES="$RUNNER_TEMP/nuget-offline-verification"
+          mkdir -p "$NUGET_PACKAGES"
+          offline_restore() {
+            dotnet restore "$@" --source "$local_feed" --force --no-http-cache -p:NuGetAudit=false
+          }
+          offline_restore Heresy.slnx -p:Configuration=Debug
+          offline_restore Heresy.slnx -p:Configuration=Release
+          offline_restore build/GenerationTraceIlCheck/GenerationTraceIlCheck.csproj -p:Configuration=Release
+          offline_restore build/ReleaseVersionCheck/ReleaseVersionCheck.csproj -p:Configuration=Release
+          offline_restore Heresy/Heresy.csproj -p:Configuration=Release -r linux-x64 -p:SelfContained=true -p:UseAppHost=true
+
+      - name: Archive NuGet package cache
+        shell: bash
+        working-directory: Heresy
+        run: |
+          set -euo pipefail
+          output="$ARCHIVES/nuget"
+          mkdir -p "$output"
+          commit="$(git rev-parse HEAD)"
+          archive="heresy-nuget-$commit-linux-x64.tar.gz"
+          # Keep the full extracted global-packages hierarchy AND original .nupkg files.
+          tar -czf "$output/$archive" -C "$NUGET_PACKAGES" .
+          (cd "$output"; sha512sum "$archive" > "$archive.sha512"; sha512sum -c "$archive.sha512")
+          tar -tzf "$output/$archive" > /dev/null
+          {
+            printf 'Heresy commit: %s\n' "$commit"
+            printf '.NET SDK: %s\n' "$(cat "$ARCHIVES/sdk/version.txt")"
+            printf '.NET runtime: %s\n' "$(cat "$ARCHIVES/runtime/version.txt")"
+            printf 'RID: linux-x64\n'
+            printf 'Restore: full solution Debug and Release, auxiliary CI projects, Linux x64 self-contained publish\n'
+            printf 'Offline restore: verified against captured packages as sole source\n'
+          } > "$output/manifest.txt"
+          find "$NUGET_PACKAGES" -type f -name '*.nupkg' -printf '%P\n' | sort > "$output/packages.txt"
+          cat "$output/manifest.txt" >> "$GITHUB_STEP_SUMMARY"
+          printf '\nPackages: %s\n' "$(wc -l < "$output/packages.txt")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Heresy NuGet packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-linux-x64
+          path: ${{ runner.temp }}/archives/nuget/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
