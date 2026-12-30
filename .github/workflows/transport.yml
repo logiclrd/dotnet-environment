@@ -1,0 +1,235 @@
+name: Prepare scratch-space transport
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/transport.yml']
+  workflow_dispatch:
+    inputs:
+      environment_run:
+        description: Successful Build offline .NET environment run ID
+        type: string
+        default: '52705106103'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Retrieve verified package archive
+        uses: actions/download-artifact@v4
+        with:
+          name: heresy-nuget-linux-x64
+          run-id: ${{ inputs.environment_run || '52705106103' }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/original
+      - name: Verify and split the archive
+        id: split
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/original"
+          sha512sum -c *.sha512
+          mkdir -p "$RUNNER_TEMP/chunks"
+          split -b 128M -d -a 2 -- *.tar.gz "$RUNNER_TEMP/chunks/part-"
+          count="$(find "$RUNNER_TEMP/chunks" -maxdepth 1 -name 'part-*' | wc -l)"
+          test "$count" -gt 0 && test "$count" -le 16
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          ref="$(sed -n 's/^Heresy commit: //p' manifest.txt)"
+          [[ "$ref" =~ ^[a-f0-9]{40}$ ]]
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          (cd "$RUNNER_TEMP/chunks"; sha256sum part-* > parts.sha256)
+          cp *.sha512 manifest.txt packages.txt "$RUNNER_TEMP/chunks/"
+      - name: Upload package part 00
+        if: ${{ steps.split.outputs.count > 0 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-00
+          path: |
+            ${{ runner.temp }}/chunks/part-00
+            ${{ runner.temp }}/chunks/*.sha512
+            ${{ runner.temp }}/chunks/parts.sha256
+            ${{ runner.temp }}/chunks/manifest.txt
+            ${{ runner.temp }}/chunks/packages.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 01
+        if: ${{ steps.split.outputs.count > 1 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-01
+          path: |
+            ${{ runner.temp }}/chunks/part-01
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 02
+        if: ${{ steps.split.outputs.count > 2 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-02
+          path: |
+            ${{ runner.temp }}/chunks/part-02
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 03
+        if: ${{ steps.split.outputs.count > 3 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-03
+          path: |
+            ${{ runner.temp }}/chunks/part-03
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 04
+        if: ${{ steps.split.outputs.count > 4 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-04
+          path: |
+            ${{ runner.temp }}/chunks/part-04
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 05
+        if: ${{ steps.split.outputs.count > 5 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-05
+          path: |
+            ${{ runner.temp }}/chunks/part-05
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 06
+        if: ${{ steps.split.outputs.count > 6 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-06
+          path: |
+            ${{ runner.temp }}/chunks/part-06
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 07
+        if: ${{ steps.split.outputs.count > 7 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-07
+          path: |
+            ${{ runner.temp }}/chunks/part-07
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 08
+        if: ${{ steps.split.outputs.count > 8 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-08
+          path: |
+            ${{ runner.temp }}/chunks/part-08
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 09
+        if: ${{ steps.split.outputs.count > 9 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-09
+          path: |
+            ${{ runner.temp }}/chunks/part-09
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 10
+        if: ${{ steps.split.outputs.count > 10 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-10
+          path: |
+            ${{ runner.temp }}/chunks/part-10
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 11
+        if: ${{ steps.split.outputs.count > 11 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-11
+          path: |
+            ${{ runner.temp }}/chunks/part-11
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 12
+        if: ${{ steps.split.outputs.count > 12 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-12
+          path: |
+            ${{ runner.temp }}/chunks/part-12
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 13
+        if: ${{ steps.split.outputs.count > 13 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-13
+          path: |
+            ${{ runner.temp }}/chunks/part-13
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 14
+        if: ${{ steps.split.outputs.count > 14 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-14
+          path: |
+            ${{ runner.temp }}/chunks/part-14
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload package part 15
+        if: ${{ steps.split.outputs.count > 15 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-nuget-part-15
+          path: |
+            ${{ runner.temp }}/chunks/part-15
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check out the exact Heresy revision
+        uses: actions/checkout@v7
+        with:
+          repository: logiclrd/Heresy
+          ref: ${{ steps.split.outputs.ref }}
+          submodules: recursive
+          persist-credentials: false
+          path: Heresy
+      - name: Package the matching source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source"
+          git -C Heresy rev-parse HEAD > "$RUNNER_TEMP/source/commit.txt"
+          tar --exclude=.git -czf "$RUNNER_TEMP/source/heresy-source.tar.gz" Heresy
+          (cd "$RUNNER_TEMP/source"; sha512sum heresy-source.tar.gz > heresy-source.tar.gz.sha512)
+      - name: Upload matching source tree
+        uses: actions/upload-artifact@v4
+        with:
+          name: heresy-source
+          path: ${{ runner.temp }}/source/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
