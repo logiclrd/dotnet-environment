@@ -42,9 +42,13 @@ export PATH="$DOTNET_ROOT:$PATH"
 export NUGET_PACKAGES="$HOME/.nuget/packages"
 mkdir -p "$DOTNET_ROOT" "$NUGET_PACKAGES"
 
-# Older host first; SDK last.
-tar -xzf dotnet-runtime-10.*-linux-x64.tar.gz -C "$DOTNET_ROOT"
+# Install the SDK, then merge only versioned runtime/hostfxr directories.
+runtime_stage="$(mktemp -d)"
 tar -xzf dotnet-sdk-11.*-linux-x64.tar.gz -C "$DOTNET_ROOT"
+tar -xzf dotnet-runtime-10.*-linux-x64.tar.gz -C "$runtime_stage"
+cp -a "$runtime_stage/shared/." "$DOTNET_ROOT/shared/"
+cp -a "$runtime_stage/host/fxr/." "$DOTNET_ROOT/host/fxr/"
+rm -rf "$runtime_stage"
 tar -xzf heresy-nuget-*-linux-x64.tar.gz -C "$NUGET_PACKAGES"
 
 dotnet --info
