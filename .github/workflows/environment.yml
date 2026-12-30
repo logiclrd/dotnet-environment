@@ -30,16 +30,22 @@ jobs:
     env:
       SDK_VERSION_REQUESTED: ${{ inputs.sdk_version }}
       RUNTIME_VERSION_REQUESTED: ${{ inputs.runtime_version }}
-      DOTNET_ROOT: ${{ runner.temp }}/dotnet-environment
-      DOTNET_CLI_HOME: ${{ runner.temp }}/dotnet-cli-home
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       DOTNET_MULTILEVEL_LOOKUP: '0'
-      NUGET_PACKAGES: ${{ runner.temp }}/nuget-packages
-      NUGET_HTTP_CACHE_PATH: ${{ runner.temp }}/nuget-http-cache
-      ARCHIVES: ${{ runner.temp }}/archives
 
     steps:
+      - name: Set isolated environment paths
+        shell: bash
+        run: |
+          {
+            echo "DOTNET_ROOT=$RUNNER_TEMP/dotnet-environment"
+            echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-cli-home"
+            echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-packages"
+            echo "NUGET_HTTP_CACHE_PATH=$RUNNER_TEMP/nuget-http-cache"
+            echo "ARCHIVES=$RUNNER_TEMP/archives"
+          } >> "$GITHUB_ENV"
+
       - name: Check out Heresy
         uses: actions/checkout@v7
         with:
