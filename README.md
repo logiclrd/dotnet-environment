@@ -69,3 +69,54 @@ workflow uses the normal online audit settings. The package archive does not
 include Heresy source, native system dependencies, or every platform's
 self-contained publishing packs. The SDK and runtime retain Microsoft's original
 licensing notices; the NuGet cache retains the packages as restored.
+
+
+## Restricted scratch-space transport and build
+
+The GitHub connector successfully transferred the 202 MiB SDK ZIP, but rejected
+the approximately 900 MiB NuGet ZIP. The **Prepare scratch-space transport**
+[workflow](https://github.com/logiclrd/dotnet-environment/actions/workflows/transport.yml)
+takes a successful environment workflow run ID and creates individually
+downloadable 128 MiB parts of its original NuGet tarball. It also packages the
+exact matching Heresy source revision, including submodule contents.
+
+Download and extract every `heresy-nuget-part-*` artifact into one directory,
+then run:
+
+```bash
+sha256sum -c parts.sha256
+archive="$(basename "$(find . -maxdepth 1 -name '*.tar.gz.sha512' -print -quit)" .sha512)"
+cat part-[0-9][0-9] > "$archive"
+sha512sum -c "$archive.sha512"
+mkdir -p "$NUGET_PACKAGES"
+tar -xzf "$archive" -C "$NUGET_PACKAGES"
+```
+
+Use the `heresy-source` artifact if Git access is unavailable; check its
+SHA-512 sidecar before extracting.
+
+The following commands were qualified in a Debian 13 x64 scratch environment
+with no preinstalled .NET. Single-node MSBuild avoids blocked build-server IPC;
+the explicit trailing slash on NuGetPackageRoot accommodates Heresy's native
+codec staging target. Disable Avalonia's documented optional build telemetry
+and .NET CLI telemetry rather than allowing outbound build metadata.
+
+```bash
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
+export AVALONIA_TELEMETRY_OPTOUT=1
+export DOTNET_CLI_USE_MSBUILD_SERVER=0
+export MSBUILDDISABLENODEREUSE=1
+
+dotnet msbuild Heresy.slnx -t:Restore -m:1 -nr:false \
+  -p:RestoreSources="$NUGET_PACKAGES" -p:NuGetAudit=false \
+  -p:Configuration=Release -p:RestoreDisableParallel=true -p:BuildInParallel=false
+
+dotnet msbuild Heresy.slnx -t:Build -m:1 -nr:false \
+  -p:Configuration=Release -p:BuildInParallel=false \
+  -p:UseSharedCompilation=false -p:NuGetPackageRoot="$NUGET_PACKAGES/"
+```
+
+The complete Release solution built successfully on SDK 11.0.101 with runtime
+10.0.16 and the dependency archive for commit
+`ac7ddefa221b6f75116a7cf04db379eca8f102f9`. This establishes local compilation,
+not test execution or physical audio/UI acceptance.
