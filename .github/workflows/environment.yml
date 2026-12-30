@@ -76,14 +76,16 @@ jobs:
                 (if $kind == "sdk" then (.sdks // [.sdk])[] else .runtime end) |
                 select(.version == $version) |
                 .files[] |
-                select(.rid == "linux-x64" and (.url | endswith(".tar.gz")))
+                select(.rid == "linux-x64" and .name == ("dotnet-" + $kind + "-linux-x64.tar.gz"))
               ] | first
             ' "$metadata")"
             url="$(jq -er '.url' <<< "$file")"
             hash="$(jq -er '.hash' <<< "$file")"
             [[ "$url" == https://* && "$hash" =~ ^[a-fA-F0-9]{128}$ ]]
             archive="dotnet-$kind-$version-linux-x64.tar.gz"
+            printf 'Downloading %s from %s\n' "$archive" "$url"
             curl --fail --silent --show-error --location --retry 4 "$url" -o "$output/$archive"
+            ls -lh "$output/$archive"
             (cd "$output"; printf '%s  %s\n' "$hash" "$archive" > "$archive.sha512"; sha512sum -c "$archive.sha512")
             tar -tzf "$output/$archive" > /dev/null
             printf '%s\n' "$version" > "$output/version.txt"
@@ -92,22 +94,6 @@ jobs:
           }
           fetch_dotnet 11.0 sdk "$SDK_VERSION_REQUESTED" "$ARCHIVES/sdk"
           fetch_dotnet 10.0 runtime "$RUNTIME_VERSION_REQUESTED" "$ARCHIVES/runtime"
-
-          # Install the SDK, then explicitly merge the older versioned runtime
-          # and hostfxr directories; never overwrite the newer dotnet executable.
-          runtime_stage="$(mktemp -d)"
-          tar -xzf "$ARCHIVES/sdk/"*.tar.gz -C "$DOTNET_ROOT"
-          tar -xzf "$ARCHIVES/runtime/"*.tar.gz -C "$runtime_stage"
-          runtime_version="$(cat "$ARCHIVES/runtime/version.txt")"
-          test -d "$runtime_stage/shared/Microsoft.NETCore.App/$runtime_version"
-          cp -a "$runtime_stage/shared/." "$DOTNET_ROOT/shared/"
-          cp -a "$runtime_stage/host/fxr/." "$DOTNET_ROOT/host/fxr/"
-          rm -rf "$runtime_stage"
-          echo "$DOTNET_ROOT" >> "$GITHUB_PATH"
-          "$DOTNET_ROOT/dotnet" --info
-          test "$("$DOTNET_ROOT/dotnet" --version)" = "$(cat "$ARCHIVES/sdk/version.txt")"
-          "$DOTNET_ROOT/dotnet" --list-runtimes |
-            grep -F "Microsoft.NETCore.App $(cat "$ARCHIVES/runtime/version.txt") "
 
       - name: Upload .NET 11 SDK
         uses: actions/upload-artifact@v4
@@ -126,6 +112,32 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 30
+
+      - name: Install and verify the packaged SDK and runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Install the SDK, then explicitly merge the older versioned runtime
+          # and hostfxr directories; never overwrite the newer dotnet executable.
+          runtime_stage="$(mktemp -d)"
+          tar -xzf "$ARCHIVES/sdk/"*.tar.gz -C "$DOTNET_ROOT"
+          tar -xzf "$ARCHIVES/runtime/"*.tar.gz -C "$runtime_stage"
+          runtime_version="$(cat "$ARCHIVES/runtime/version.txt")"
+          echo "Expected runtime version: $runtime_version"
+          find "$runtime_stage" -maxdepth 4 -type d | sort
+          if [[ ! -d "$runtime_stage/shared/Microsoft.NETCore.App/$runtime_version" ]]; then
+            echo "::error::Runtime archive does not contain the expected Microsoft.NETCore.App version"
+            tar -tzf "$ARCHIVES/runtime/"*.tar.gz | sed -n '1,40p'
+            exit 1
+          fi
+          cp -a "$runtime_stage/shared/." "$DOTNET_ROOT/shared/"
+          cp -a "$runtime_stage/host/fxr/." "$DOTNET_ROOT/host/fxr/"
+          rm -rf "$runtime_stage"
+          echo "$DOTNET_ROOT" >> "$GITHUB_PATH"
+          "$DOTNET_ROOT/dotnet" --info
+          test "$("$DOTNET_ROOT/dotnet" --version)" = "$(cat "$ARCHIVES/sdk/version.txt")"
+          "$DOTNET_ROOT/dotnet" --list-runtimes |
+            grep -F "Microsoft.NETCore.App $(cat "$ARCHIVES/runtime/version.txt") "
 
       - name: Restore complete Heresy dependency tree
         shell: bash
